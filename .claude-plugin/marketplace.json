@@ -1,0 +1,16 @@
+{
+  "name": "paia-base-kit",
+  "description": "The marketplace of the base skill package for Claude Code: the one plugin that tells an agent what each Claude Code part is and gives it the steps to make one.",
+  "owner": {
+    "name": "sancovp",
+    "url": "https://github.com/sancovp"
+  },
+  "plugins": [
+    {
+      "name": "paia-base-kit",
+      "source": "./",
+      "description": "understand-something and compile-something: what each Claude Code part is, and the exact steps to make it.",
+      "version": "0.1.2"
+    }
+  ]
+}
