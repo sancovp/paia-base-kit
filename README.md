@@ -64,7 +64,7 @@ Claude Code. The two programs a plugin's check runs need `python3`, nothing beyo
 | **0.1.0** | the two skills; the understanding of every Claude Code part and of the systems built from them; a compile method for each part and for a whole system; the understanding of how understandings and methods are themselves written; your own pair of skills, made the first time you add a thing | reached |
 | **0.1.1** | a method that sends your agent on to another method sends it to that method's own understanding first | reached |
 | **0.1.2** | the plugin is published: its own public repository, and its line in the public install list | reached |
-| **0.2.0** | every plugin's clean seat and release check: two programs the plugin method's check runs, so any plugin is installed signed out into a folder nothing of your machine reaches, tried there by a fresh session, and checked before it is released | next |
+| **0.2.0** | every plugin's clean seat and release check: two programs the plugin method's check runs, so any plugin is installed signed out into a folder nothing of your machine reaches, tried there by a fresh session, and checked before it is released | reached |
 
 ## Links
 
