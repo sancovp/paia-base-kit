@@ -1,7 +1,7 @@
 {
   "name": "paia-base-kit",
   "description": "The base skill package for Claude Code. Two skills, each the root of a tree: understand-something returns what a thing is (its definition, its types, the patterns it is used in), and compile-something returns the exact steps to make it. Covers the instruction file, skills, hooks, tool servers, slash commands, subagents, plugins, teams and the systems built from them. Needs nothing but Claude Code.",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "author": {
     "name": "sancovp",
     "url": "https://github.com/sancovp"

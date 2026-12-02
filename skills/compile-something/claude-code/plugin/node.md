@@ -57,17 +57,27 @@ Open the understanding `claude-code/plugins` with the skill `understand-somethin
 
 ## The check
 
-1. Structure. `claude plugin validate <name>` reports no error. Without that command: `python3 -m json.tool` passes on
-   each JSON file, every skill is at `skills/<skill>/SKILL.md`, and nothing but the two JSON files is inside
-   `.claude-plugin/`.
+The two programs this check runs are named, each with the line that runs it, in the compile root's section
+`The programs`; below, `<release check>` and `<clean seat>` stand for those two lines.
+
+1. Structure. Run `<release check> <name> --ledger <a ledger file kept beside the plugin, outside it>`: it refuses
+   unequal versions in the two manifests, a payload changed at a version the ledger records, a `CLAUDE.md` at the
+   root, a machine path in any file and a failing `claude plugin validate --strict`, each with its file and its fix.
+   Fix every finding and run it again until it prints `PASSED`; when the version is released, run it once more with
+   `--record`.
 2. Loaded for one session. From an empty folder elsewhere, run `claude --plugin-dir /abs/path/<name>`. In that
    session: each skill is offered as `/<name>:<skill>`, each subagent is available, `/hooks` lists each hook, `/mcp`
    lists each server.
 3. Each part does its job from the plugin: call one skill, trigger one hook, use one server tool.
-4. Installed. `/plugin marketplace add /abs/path/<name>`, then `/plugin install <name>@<marketplace-name>`; start a new
-   session and repeat check 2 without `--plugin-dir`.
-5. Clean machine. Repeat check 4 where none of your own configuration exists (another user account, a container).
-   Whatever fails there and not here is a dependency on your machine: go back to step 4.
+4. Installed. `<clean seat> new <a root in a scratch folder>` prints a seat; `<clean seat> install <seat>
+   --marketplace /abs/path/<name>` installs it there signed out and prints a report whose every check is `true`: the
+   marketplace added, each plugin installed and listed enabled at its manifest's version, its installed copy inside
+   the seat, holding every skill and equal to the source folder file by file.
+5. Clean machine. `<clean seat> check <seat>` passes first, so a session in the seat is known to load a folder's own
+   instructions. Then `<clean seat> run <seat> --prompt-file <a task asking the session to use one part> --out
+   <transcript>.jsonl` starts a session whose only addition is the installed copy, with none of your settings and none
+   of your tool servers; read the transcript to see the part do its job. Whatever fails there and not in check 3 is a
+   dependency on your machine: go back to step 4. Then `<clean seat> remove <root> <seat>`.
 
 ## Its aids
 

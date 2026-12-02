@@ -33,7 +33,7 @@ the build folder." The agent opens the understanding, then the method, and follo
 <details>
 <summary><b>compile-something</b></summary>
 
-Returns the exact steps to make a thing, fitted to the case at hand — an instruction file, a skill, a hook, a tool server, a slash command, a subagent, a plugin, a team, or a whole system built from those Claude Code parts — and the steps to write a new understanding or a new compile method. Use when about to build, change or package any Claude Code part. Pass the name of the thing to make.
+Returns the exact steps to make a thing, fitted to the case at hand — an instruction file, a skill, a hook, a tool server, a slash command, a subagent, a plugin, a team, or a whole system built from those Claude Code parts — and the steps to write a new understanding or a new compile method; it also carries the two programs that check a plugin before it is released, a release check of its folder and a clean seat to install and try it in. Use when about to build, change, package, check or release any Claude Code part. Pass the name of the thing to make.
 
 </details>
 

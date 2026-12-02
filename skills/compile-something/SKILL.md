@@ -1,6 +1,6 @@
 ---
 name: compile-something
-description: Returns the exact steps to make a thing, fitted to the case at hand — an instruction file, a skill, a hook, a tool server, a slash command, a subagent, a plugin, a team, or a whole system built from those Claude Code parts — and the steps to write a new understanding or a new compile method. Use when about to build, change or package any Claude Code part. Pass the name of the thing to make.
+description: Returns the exact steps to make a thing, fitted to the case at hand — an instruction file, a skill, a hook, a tool server, a slash command, a subagent, a plugin, a team, or a whole system built from those Claude Code parts — and the steps to write a new understanding or a new compile method; it also carries the two programs that check a plugin before it is released, a release check of its folder and a clean seat to install and try it in. Use when about to build, change, package, check or release any Claude Code part. Pass the name of the thing to make.
 argument-hint: "[thing to make]"
 ---
 
@@ -39,6 +39,20 @@ file, `node.md`, and the folders of the nodes beneath it.
    `The check` before saying the thing is made.
 6. When a method sends you to another method, open that one the same way and begin at its own `First`. Every method
    has an understanding of its own, and the one you read for the first method does not stand in for it.
+
+## The programs
+
+Two programs ship beside the two skills, for checking any plugin before it is released. Each needs `python3` and
+nothing beyond its standard library, and each prints how it is run with `--help`. The method `claude-code/plugin` runs
+them in its check, through these two lines:
+
+- the clean seat — `python3 ${CLAUDE_SKILL_DIR}/../../tools/clean_seat.py` — makes a marked folder nothing of your
+  machine reaches (`new`), checks that a session there loads a folder's own instructions (`check`), installs a
+  plugin's marketplace there signed out and checks every plugin it lists (`install`), starts one headless session
+  there with the installed copies as its only addition (`run`), and removes the folder (`remove`)
+- the release check — `python3 ${CLAUDE_SKILL_DIR}/../../tools/plugin_check.py` — checks a plugin's folder before a
+  version is released: its two versions equal, a changed payload carrying a new version against the plugin's ledger,
+  no `CLAUDE.md` at its root, no machine path in any file, and `claude plugin validate --strict` passing
 
 ## The first level
 
