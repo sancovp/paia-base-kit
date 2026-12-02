@@ -20,13 +20,16 @@ seat removes it all. Standard library only; the command line below and the same 
     python3 clean_seat.py run SEAT --prompt-file F --out T [--only NAME …] [--plugin-dir DIR …] [--no-plugin]
                                    [--env NAME=PATH …] [--cwd DIR] [--allowed-tools TOOL …] [--model M]
                                    [--resume ID] [--settings FILE] [--control] [--permission-mode MODE]
+                                   [--project-servers]
         one headless session in the seat or a folder inside it: an environment of seven names and the caller's, each
         caller's naming a place inside the seat, and the switch that keeps the user's claude.ai connectors out; stdin
         closed; the user's settings out, and with them the tool servers the user declared for every project (the
         setting sources), the user's claude.ai connectors out (the switch), the plugins' own servers kept in; auto mode
-        unless --permission-mode names another, since a headless session has no one to answer a permission prompt; each installed copy given by --plugin-dir; a stream-json transcript to T, and beside it
-        T.env.json naming the environment's keys, every option as the command ran it, the moment the session started
-        and the tool servers its start listed
+        unless --permission-mode names another, since a headless session has no one to answer a permission prompt; each
+        installed copy given by --plugin-dir, the plugins --only names each with the plugins it depends on; the starting
+        folder's own .mcp.json servers kept out unless --project-servers admits them; a stream-json transcript to T, and beside
+        it T.env.json naming the environment's keys, every option as the command ran it, the moment the session started,
+        the tool servers its start listed and the plugins it disabled — a given plugin disabled exits 1
     python3 clean_seat.py remove ROOT SEAT
         remove a seat — refused unless SEAT is a marked `seat-*` folder directly inside ROOT, and not a link
 
@@ -46,6 +49,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import uuid
 from datetime import datetime, timezone
 from pathlib import Path
@@ -54,7 +58,10 @@ PERMISSION_MODE = "auto"          # every session a seat starts runs in auto mod
 PREFIX = "seat-"
 MARKER = ".clean-seat"
 KEEP_ENV = ("HOME", "USER", "LOGNAME", "PATH", "LANG", "TERM", "TMPDIR")
-INSTRUCTIONS = ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", ".claude/rules")
+INSTRUCTIONS = ("CLAUDE.md", "CLAUDE.local.md", ".claude/CLAUDE.md", ".claude/rules", ".mcp.json")
+# Measured: a session starts the tool servers of a `.mcp.json` in the folder it starts in and in every folder above it;
+# the only kinds of error Claude Code was measured to disable a plugin with
+DISABLING = ("dependency-unsatisfied",)
 LISTINGS = 3                     # a listing taken while Claude Code writes its cache can lack an entry
 # The user's claude.ai connectors attach to any session on their login. This setting keeps them out and keeps the tool
 # servers of the plugins a session is given; `--strict-mcp-config` would keep those out too, so the seat never passes it.
@@ -106,7 +113,8 @@ def probe_plugin(folder: Path, word: str) -> Path:
 
 # ── the seat ────────────────────────────────────────────────────────────────────────────────────────────────────────
 def loaded_from_above(folder: Path) -> list[str]:
-    """What a session started in `folder` would load from the folders above it: their instruction files and rules."""
+    """What a session started in `folder` would load from the folders above it: their instruction files, rules and
+    tool-server files (`.mcp.json`)."""
     return [str(d / f) for d in folder.parents for f in INSTRUCTIONS if (d / f).exists()]
 
 
@@ -177,9 +185,9 @@ def cmd_check(seat: str, extra: list[str]) -> int:
     """A folder in the seat is given a CLAUDE.md and a rule, each stating a word made for this check, and a plugin
     whose own tool server answers a third; a session started there, given that plugin as a seat's session is given
     one, is asked for all three. Exit 0 only when it prints all three and its start lists no tool server but that
-    plugin's: some places load no folder's instructions at all, a seat that keeps a plugin's own tool servers out would
-    never reach the server of the plugin under test, and a server of the user's own beside it is the developer's
-    machine loaded."""
+    plugin's: a session loads no folder's instructions inside a session's scratchpad or a folder named `.artifact-work`,
+    a seat that keeps a plugin's own tool servers out would never reach the server of the plugin under test, and a
+    server of the user's own beside it is the developer's machine loaded."""
     s = seat_of(seat)
     if s is None:
         return refuse(f"not a seat made by `new` (no {MARKER} in it)", refused=seat)
@@ -221,8 +229,9 @@ def cmd_check(seat: str, extra: list[str]) -> int:
             "the check never saw its session's start, so it cannot say which tool servers started — refused" if
             servers is None else
             "a session in this seat does not load a folder's own CLAUDE.md and rules — every probe here would answer "
-            "no; Claude Code loads none in its own temporary folder, a session's scratchpad or a folder laid out like "
-            "one, or a folder named .artifact-work: make the seat elsewhere, in the system's temporary folder" if not (found["CLAUDE.md"] and found["rule"]) else
+            "no; Claude Code loads none inside a session's scratchpad (the folder `scratchpad` in a session's folder of "
+            "its own temporary folder) or inside a folder named .artifact-work: make the seat elsewhere, in the "
+            "system's temporary folder" if not (found["CLAUDE.md"] and found["rule"]) else
             "a session in this seat does not reach a plugin's own tool server — the server of a plugin under test "
             "would never answer here" if not found["plugin's tool server"] else
             "a session in this seat starts with tool servers that are not the given plugin's")
@@ -271,23 +280,36 @@ def run_step(argv: list[str], env: dict, cwd: Path, seat: Path) -> dict:
 
 
 def listed(env: dict, seat: Path) -> list[dict]:
-    """The plugins `claude plugin list --json` names in the seat's configuration; none when it cannot be run."""
+    """The plugins `claude plugin list --json` names in the seat's configuration; none when it cannot be run or answers
+    no list. A caller that must tell an unread listing from an empty one reads `read_listing`."""
     return listing(env, seat)[0]
 
 
 def listing(env: dict, seat: Path) -> tuple[list[dict], int]:
     """The plugins `claude plugin list --json` names in the seat's configuration, and the command's own exit; none,
     and 127, when it cannot be run."""
+    got, code, _ = read_listing(env, seat)
+    return got, code
+
+
+def read_listing(env: dict, seat: Path) -> tuple[list[dict], int, str | None]:
+    """The listing, the command's own exit, and why it could not be read — None when it was read: a listing whose
+    command failed, or that answered no list, is unread, never an empty listing."""
     try:
         r = subprocess.run(["claude", "plugin", "list", "--json"], env=env, cwd=seat, capture_output=True, text=True,
                            stdin=subprocess.DEVNULL)
-    except OSError:
-        return [], 127
+    except OSError as e:
+        return [], 127, f"`claude plugin list --json` could not be run ({type(e).__name__}: {e})"
+    last = next((ln for ln in reversed((r.stdout + r.stderr).strip().splitlines()) if ln.strip()), "")[:200]
     try:
-        got = json.loads(r.stdout or "[]")
+        got = json.loads(r.stdout)
     except json.JSONDecodeError:
-        return [], r.returncode
-    return (got if isinstance(got, list) else []), r.returncode
+        got = None
+    if r.returncode != 0 or not isinstance(got, list):
+        return (got if isinstance(got, list) else []), r.returncode, (
+            f"the plugin listing could not be read: `claude plugin list --json` exited {r.returncode}"
+            + ("" if isinstance(got, list) else ", answering no list") + f"; its last line: {last or '(nothing)'}")
+    return got, r.returncode, None
 
 
 def listed_at(listed_version, version) -> bool:
@@ -349,12 +371,14 @@ def cmd_install(seat: str, source: str) -> int:
         checks[f"{item['name']}: installed"] = steps[-1]["exit"] == 0
         plugins.append((item, pid, plugin_folder))
     now: list[dict] = []
-    code = 0
+    code, unread = 0, None
     for _ in range(LISTINGS):
-        now, code = listing(env, s)
-        if all(any(p.get("id") == pid and p.get("installPath") for p in now) for _, pid, _ in plugins):
+        now, code, unread = read_listing(env, s)
+        if unread is None and all(any(p.get("id") == pid and p.get("installPath") for p in now) for _, pid, _ in plugins):
             break
-    steps.append({"command": "claude plugin list --json", "exit": code, "output": strip(json.dumps(now), s)[-4000:]})
+    steps.append({"command": "claude plugin list --json", "exit": code, "output": strip(json.dumps(now), s)[-4000:],
+                  **({"unread": strip(unread, s)} if unread else {})})
+    checks["plugin listing read"] = unread is None
     report_plugins = []
     for item, pid, plugin_folder in plugins:
         n = item["name"]
@@ -399,20 +423,95 @@ def cmd_install(seat: str, source: str) -> int:
 
 
 # ── the run ─────────────────────────────────────────────────────────────────────────────────────────────────────────
+def dependencies_of(folder: Path) -> list[str]:
+    """The plugins a plugin's manifest depends on, each as the manifest names it — a name, or `name@marketplace` — each
+    entry a string, or an object carrying one."""
+    deps = read_object(folder / ".claude-plugin" / "plugin.json").get("dependencies")
+    names = [d if isinstance(d, str) else d.get("name") for d in deps if isinstance(d, (str, dict))] \
+        if isinstance(deps, list) else []
+    return [n for n in names if isinstance(n, str) and n]
+
+
+def declared_servers(where: Path, seat: Path) -> list[str]:
+    """The tool servers a `.mcp.json` declares in the folder a session starts in and in every folder above it, up to the
+    filesystem's root and past the seat — a session starts each of them, measured, whichever side of the seat its file
+    lies, and one placed above a seat after `new` checked it reaches every session there — a file that holds no object
+    of servers declaring none."""
+    names: set[str] = set()
+    for folder in [where, *where.parents]:
+        servers = read_object(folder / ".mcp.json").get("mcpServers")
+        if isinstance(servers, dict):
+            names |= {n for n in servers if isinstance(n, str)}
+    return sorted(names)
+
+
+def read_settings(settings: str | None) -> dict | None:
+    """A caller's settings file as an object: empty when none is given, None when the file is not a JSON object."""
+    if not settings:
+        return {}
+    try:
+        got = json.loads(Path(settings).read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return got if isinstance(got, dict) else None
+
+
 def installed_dirs(s: Path, only: list[str]) -> tuple[list[str], str | None]:
     """The installed copies a session is given, one `--plugin-dir` each: those `only` names (a plugin's name or its
-    `name@marketplace` id), else every plugin installed in the seat — a dependency among them, since Claude Code refuses
-    a plugin given by its folder whose dependency is not loaded beside it."""
+    `name@marketplace` id), each with the installed plugins its manifest depends on, else every plugin installed in the
+    seat — since Claude Code disables a plugin given by its folder whose dependency is not loaded beside it. A listing
+    that could not be read is refused as unread, never taken for an empty one."""
     env = seat_env(CLAUDE_CONFIG_DIR=str(s / "config"))
-    for _ in range(LISTINGS):
-        now = [p for p in listed(env, s) if p.get("installPath")]
-        pick = [p for p in now if not only or p.get("id") in only or str(p.get("id", "")).split("@")[0] in only]
-        missing = [n for n in only if not any(p.get("id") == n or str(p.get("id", "")).split("@")[0] == n
-                                              for p in pick)]
-        if pick and not missing:
+    def name(p: dict) -> str:
+        return str(p.get("id", "")).split("@")[0]
+    missing: list[str] = []
+    why_not = ""
+    for attempt in range(LISTINGS):
+        if attempt:
+            time.sleep(0.5)            # a listing taken while Claude Code writes its cache can lack an entry
+        got, _, unread = read_listing(env, s)
+        if unread:
+            return [], strip(unread, s)
+        now = [p for p in got if p.get("installPath")]
+        pick = [p for p in now if not only or p.get("id") in only or name(p) in only]
+        missing = [n for n in only if not any(p.get("id") == n or name(p) == n for p in pick)]
+        if not pick or missing:
+            continue
+        # each picked plugin brings the installed plugins it depends on, and theirs in turn
+        todo, absent = list(pick), None
+        while todo and absent is None:
+            owner = todo.pop()
+            home = str(owner.get("id", "")).partition("@")[2]
+            for named in dependencies_of(Path(owner["installPath"])):
+                dep, _, market = named.partition("@")
+                if any(name(p) == dep for p in pick):
+                    continue
+                # measured: a session given plugins by folder takes any copy given beside a plugin as its dependency;
+                # the copy from the plugin's own marketplace, where one is installed, is the one an install resolves
+                found = next((p for p in now if p.get("id") == f"{dep}@{market or home}"), None) \
+                    or next((p for p in now if name(p) == dep), None)
+                if found is None:
+                    absent = dep
+                    break
+                pick.append(found)
+                todo.append(found)
+        if absent is None:
             return [p["installPath"] for p in pick], None
+        why_not = (f"a plugin given depends on {absent}, which is not installed in this seat — Claude Code would disable "
+                   f"the plugin; install a marketplace that lists it")
+    if why_not:
+        return [], why_not
     return [], (f"not listed as installed in this seat, with its installed copy's path, after {LISTINGS} listings: "
                 f"{', '.join(missing) if only else 'any plugin'} — run `install` first")
+
+
+def users_own(server: dict) -> bool:
+    """Whether a server a session's start lists is one of the user's own: its source the user's (`user`, `local`) where
+    the start names one; else any server neither a given plugin's nor a connector."""
+    source = server.get("source")
+    if isinstance(source, str) and source:
+        return source in ("user", "local")
+    return not str(server.get("name", "")).startswith(("plugin:", "claude.ai "))
 
 
 def in_force(cmd: list[str], option: str) -> str | None:
@@ -424,7 +523,8 @@ def in_force(cmd: list[str], option: str) -> str | None:
 
 def cmd_run(seat: str, prompt_file: str, out: str, only: list[str], plugin_dirs: list[str], no_plugin: bool,
             env_pairs: list[str], cwd: str | None, allowed: list[str], model: str | None, resume: str | None,
-            settings: str | None, control: bool, extra: list[str], permission_mode: str = PERMISSION_MODE) -> int:
+            settings: str | None, control: bool, extra: list[str], permission_mode: str = PERMISSION_MODE,
+            project_servers: bool = False) -> int:
     s = seat_of(seat)
     if s is None:
         return refuse(f"not a seat made by `new` (no {MARKER} in it)", refused=seat)
@@ -433,6 +533,8 @@ def cmd_run(seat: str, prompt_file: str, out: str, only: list[str], plugin_dirs:
         return refuse("--cwd must be the seat or a folder inside it", s, refused=str(where))
     if settings is not None and not (inside(s, Path(settings)) and Path(settings).resolve() != s):
         return refuse("--settings must be a file inside the seat", s, refused=settings)
+    if control and project_servers:
+        return refuse("--project-servers has no meaning under --control, which keeps every tool server", s)
     named: dict[str, str] = {}
     for pair in env_pairs:
         name, _, value = pair.partition("=")
@@ -469,6 +571,35 @@ def cmd_run(seat: str, prompt_file: str, out: str, only: list[str], plugin_dirs:
         cmd += ["--model", model]
     if resume:
         cmd += ["--resume", resume]
+    # a headless session starts the servers its starting folder's `.mcp.json` declares, unasked: no plugin under test,
+    # so they are kept out unless the caller admits them — by a settings file the seat writes inside itself, the
+    # caller's settings carried into it; `disabledMcpjsonServers` keeps them out, `enableAllProjectMcpServers` approves
+    declared = [] if control else declared_servers(where, s)
+    caller_settings = str(Path(settings).resolve()) if settings else None
+    dropped: list[str] = []
+    # a caller's settings are read whatever the folder declares, under --control too: a file the seat may carry into
+    # its own, or passes to the session as it stands, is one it has read
+    mine = read_settings(settings)
+    if mine is None:
+        return refuse("--settings must hold a JSON object, to be carried into the settings file the seat writes for "
+                      "the folder's own tool servers or passed to the session", s, refused=settings)
+    named_out = mine.get("disabledMcpjsonServers", [])
+    if not isinstance(named_out, list) or not all(isinstance(n, str) for n in named_out):
+        return refuse("--settings' disabledMcpjsonServers must be a list of server names, to be joined with the "
+                      "servers the seat keeps out", s, refused=settings)
+    if declared:
+        if project_servers:
+            written_settings = {**mine, "enableAllProjectMcpServers": True}
+        else:
+            # keeping them out, the seat leaves out a caller's key that would let them in: only the disabling was measured
+            dropped = [k for k in ("enableAllProjectMcpServers", "enabledMcpjsonServers") if k in mine]
+            written_settings = {**{k: v for k, v in mine.items() if k not in dropped},
+                                "disabledMcpjsonServers": sorted(set(named_out) | set(declared))}
+        folder = s / ".seat-settings"
+        folder.mkdir(exist_ok=True)
+        written = folder / f"{uuid.uuid4().hex[:12]}.json"
+        written.write_text(json.dumps(written_settings, indent=2))
+        settings = str(written)
     if settings:
         cmd += ["--settings", str(Path(settings).resolve())]
     env = seat_env(**named, **({} if control else CONNECTORS_OFF))
@@ -480,7 +611,10 @@ def cmd_run(seat: str, prompt_file: str, out: str, only: list[str], plugin_dirs:
          "user_settings_source": "on" if "user" in (in_force(cmd, "--setting-sources") or "user").split(",") else "off",
          "plugin_dirs": plugins, "cwd": str(where), "permission_mode": permission_mode, "allowed_tools": allowed,
          "model": model, "resume": resume,
-         "settings": str(Path(settings).resolve()) if settings else None, "passed_through": extra, "stdin": "closed",
+         "settings": str(Path(settings).resolve()) if settings else None, "caller_settings": caller_settings,
+         "project_servers": {"declared": declared, "admitted": bool(declared) and project_servers,
+                             "caller_keys_left_out": dropped},
+         "passed_through": extra, "stdin": "closed",
          "started_at": datetime.now(timezone.utc).isoformat()}, indent=2), s))
     with open(out, "w") as sink:
         code = subprocess.run(cmd, cwd=where, env=env, stdin=subprocess.DEVNULL, stdout=sink,
@@ -491,10 +625,20 @@ def cmd_run(seat: str, prompt_file: str, out: str, only: list[str], plugin_dirs:
     started = None if init is None else [str(m.get("name", "")) for m in init.get("mcp_servers", []) or []
                                          if isinstance(m, dict)]
     side["servers_at_start"] = started
-    # what was seen, apart from the switch: a server neither a given plugin's nor a connector is one of the user's own
-    side["user_tool_servers"] = None if started is None else (
-        "on" if any(not n.startswith(("plugin:", "claude.ai ")) for n in started) else "off")
+    # what was seen, apart from the switch: a start lists each server with its source (`user`, `local`, `project`,
+    # `claudeai`), measured, and only the user's own settings' servers are the user's own (`users_own`)
+    side["user_tool_servers"] = None if init is None else (
+        "on" if any(users_own(m) for m in init.get("mcp_servers", []) or [] if isinstance(m, dict)) else "off")
+    # the plugins the session's start disabled, with Claude Code's reason: a given plugin disabled is a failed run
+    errors = [e for e in (init or {}).get("plugin_errors") or [] if isinstance(e, dict)]
+    given = {read_object(Path(p) / ".claude-plugin" / "plugin.json").get("name") for p in plugins} - {None}
+    disabled = [e for e in errors if str(e.get("plugin", "")).split("@")[0] in given and e.get("type") in DISABLING]
+    side["plugin_errors"] = errors
     sidecar.write_text(strip(json.dumps(side, indent=2), s))
+    if disabled:
+        return say({"ok": False, "exit": code, "transcript": str(Path(out).resolve()), "beside_it": str(sidecar),
+                    "why": "the session's start disabled a plugin it was given: " + "; ".join(
+                        f"{e.get('plugin')}: {e.get('message') or e.get('type')}" for e in disabled)}, s, 1)
     return say({"ok": code == 0, "exit": code, "transcript": str(Path(out).resolve()), "beside_it": str(sidecar)},
                s, code)
 
@@ -586,7 +730,12 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("seat")
     r.add_argument("--prompt-file", required=True)
     r.add_argument("--out", required=True)
-    r.add_argument("--only", nargs="*", default=[], help="the installed plugins to give (default: every one)")
+    r.add_argument("--only", nargs="+", action="extend", default=[],
+                   help="the installed plugins to give, each with the plugins it depends on (default: every one); "
+                        "every name of every --only is kept")
+    r.add_argument("--project-servers", action="store_true",
+                   help="admit the tool servers the starting folder's own .mcp.json declares, which a run keeps out "
+                        "otherwise; the user's stay out")
     r.add_argument("--plugin-dir", action="append", default=[], help="a plugin folder given as it stands, uninstalled")
     r.add_argument("--no-plugin", action="store_true", help="give no plugin at all")
     r.add_argument("--env", action="append", default=[], help="NAME=PATH, a variable naming a place inside the seat")
@@ -613,7 +762,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_install(a.seat, a.marketplace)
     if a.cmd == "run":
         return cmd_run(a.seat, a.prompt_file, a.out, a.only, a.plugin_dir, a.no_plugin, a.env, a.cwd,
-                       a.allowed_tools, a.model, a.resume, a.settings, a.control, extra, a.permission_mode)
+                       a.allowed_tools, a.model, a.resume, a.settings, a.control, extra, a.permission_mode,
+                       a.project_servers)
     return cmd_remove(a.root, a.seat)
 
 

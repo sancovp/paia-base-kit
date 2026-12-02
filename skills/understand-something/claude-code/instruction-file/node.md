@@ -23,9 +23,10 @@ to the most specific:
 
 **By when it loads.** The files of the starting folder and of every folder above it load at launch, from the
 filesystem root downward. A `CLAUDE.md` in a folder below the starting folder loads later, on demand, when Claude
-reads, writes or edits a file in that folder. No instruction file loads from a folder inside a session's scratchpad,
-a folder laid out like one, a folder named `.artifact-work`, or Claude Code's own temporary folder: a project or a
-test seat made there runs with none of its instructions.
+reads, writes or edits a file in that folder. No instruction file loads inside a session's scratchpad — the folder
+`scratchpad` in a session's folder of Claude Code's own temporary folder, and every folder inside it — or inside a
+folder named `.artifact-work`, wherever it stands: a project or a test seat made there runs with none of its
+instructions. Anywhere else they load, Claude Code's temporary folder outside a scratchpad included.
 
 **Imports.** A line `@path/to/file` inside an instruction file pulls that file in. A relative path is resolved against
 the file that holds the line; an absolute path is allowed. Imports chain to a depth of four. An `@` inside a code span
