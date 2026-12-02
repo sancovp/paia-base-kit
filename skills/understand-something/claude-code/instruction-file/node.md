@@ -23,7 +23,9 @@ to the most specific:
 
 **By when it loads.** The files of the starting folder and of every folder above it load at launch, from the
 filesystem root downward. A `CLAUDE.md` in a folder below the starting folder loads later, on demand, when Claude
-reads, writes or edits a file in that folder.
+reads, writes or edits a file in that folder. No instruction file loads from a folder inside a session's scratchpad,
+a folder laid out like one, a folder named `.artifact-work`, or Claude Code's own temporary folder: a project or a
+test seat made there runs with none of its instructions.
 
 **Imports.** A line `@path/to/file` inside an instruction file pulls that file in. A relative path is resolved against
 the file that holds the line; an absolute path is allowed. Imports chain to a depth of four. An `@` inside a code span

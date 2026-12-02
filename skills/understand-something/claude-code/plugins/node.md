@@ -68,6 +68,17 @@ marketplace's own folder, a relative path to a folder inside it, or an object na
 (`{"source": "github", "repo": "owner/name"}`) or any git URL (`{"source": "url", "url": "…"}`). One marketplace can
 list many plugins; a single-plugin repository is its own marketplace.
 
+**A dependency.** `dependencies` names a plugin by its name alone, or by an object with a `name` and a `version` range
+(`{"name": "<plugin>", "version": ">=0.2.0"}`). Claude Code looks a dependency up in the marketplace the plugin was
+installed from, so that marketplace lists it too, and refuses to load a plugin whose dependency is not loaded beside
+it. A range installs only from tags named `<plugin name>--v<version>` in the dependency's repository, the highest one
+the range admits, and an install with no such tag is refused ("has no git tag satisfying"). Claude Code reads those
+tags with `git ls-remote` against the dependency's source: a `github` source over SSH unless the environment sets
+`CLAUDE_CODE_PLUGIN_PREFER_HTTPS`, a `url` source at the address it names — so a dependency named by a range is listed
+as a `url` source at its HTTPS address, or a person with no SSH key to GitHub cannot install it. A plugin installed
+from a repository is listed by `claude plugin list` as its version with the commit it came from
+(`<version>-<commit>`).
+
 **By how it reaches a session.**
 
 | way | what it does |

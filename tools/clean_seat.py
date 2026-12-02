@@ -41,6 +41,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -220,7 +221,8 @@ def cmd_check(seat: str, extra: list[str]) -> int:
             "the check never saw its session's start, so it cannot say which tool servers started — refused" if
             servers is None else
             "a session in this seat does not load a folder's own CLAUDE.md and rules — every probe here would answer "
-            "no; make the seat elsewhere" if not (found["CLAUDE.md"] and found["rule"]) else
+            "no; Claude Code loads none in its own temporary folder, a session's scratchpad or a folder laid out like "
+            "one, or a folder named .artifact-work: make the seat elsewhere, in the system's temporary folder" if not (found["CLAUDE.md"] and found["rule"]) else
             "a session in this seat does not reach a plugin's own tool server — the server of a plugin under test "
             "would never answer here" if not found["plugin's tool server"] else
             "a session in this seat starts with tool servers that are not the given plugin's")
@@ -270,16 +272,30 @@ def run_step(argv: list[str], env: dict, cwd: Path, seat: Path) -> dict:
 
 def listed(env: dict, seat: Path) -> list[dict]:
     """The plugins `claude plugin list --json` names in the seat's configuration; none when it cannot be run."""
+    return listing(env, seat)[0]
+
+
+def listing(env: dict, seat: Path) -> tuple[list[dict], int]:
+    """The plugins `claude plugin list --json` names in the seat's configuration, and the command's own exit; none,
+    and 127, when it cannot be run."""
     try:
         r = subprocess.run(["claude", "plugin", "list", "--json"], env=env, cwd=seat, capture_output=True, text=True,
                            stdin=subprocess.DEVNULL)
     except OSError:
-        return []
+        return [], 127
     try:
         got = json.loads(r.stdout or "[]")
     except json.JSONDecodeError:
-        return []
-    return got if isinstance(got, list) else []
+        return [], r.returncode
+    return (got if isinstance(got, list) else []), r.returncode
+
+
+def listed_at(listed_version, version) -> bool:
+    """Whether a plugin's listed version is its manifest's: the same, or — for a plugin Claude Code installed from a
+    repository — that version with the commit it was installed from, `<version>-<commit>`."""
+    if not isinstance(version, str) or not version or not isinstance(listed_version, str):
+        return False
+    return listed_version == version or re.fullmatch(re.escape(version) + r"-[0-9a-f]{7,40}", listed_version) is not None
 
 
 def read_object(path: Path | None) -> dict:
@@ -333,33 +349,46 @@ def cmd_install(seat: str, source: str) -> int:
         checks[f"{item['name']}: installed"] = steps[-1]["exit"] == 0
         plugins.append((item, pid, plugin_folder))
     now: list[dict] = []
+    code = 0
     for _ in range(LISTINGS):
-        now = listed(env, s)
+        now, code = listing(env, s)
         if all(any(p.get("id") == pid and p.get("installPath") for p in now) for _, pid, _ in plugins):
             break
-    steps.append({"command": "claude plugin list --json", "exit": 0, "output": strip(json.dumps(now), s)[-4000:]})
+    steps.append({"command": "claude plugin list --json", "exit": code, "output": strip(json.dumps(now), s)[-4000:]})
     report_plugins = []
     for item, pid, plugin_folder in plugins:
         n = item["name"]
-        manifest = (plugin_folder / ".claude-plugin" / "plugin.json") if plugin_folder else None
-        version = read_object(manifest).get("version") if manifest and manifest.is_file() else item.get("version")
         entry = next((p for p in now if p.get("id") == pid), {})
         cached = Path(entry["installPath"]) if entry.get("installPath") else None
+        # a plugin whose entry names no folder of the marketplace (a `url` or `github` source) is read from the copy
+        # Claude Code installed: its manifest and the skills it ships are there and nowhere else in the seat
+        origin = plugin_folder if plugin_folder else (cached if cached and cached.is_dir() else None)
+        manifest = (origin / ".claude-plugin" / "plugin.json") if origin else None
+        version = read_object(manifest).get("version") if manifest and manifest.is_file() else item.get("version")
         have = files_of(cached) if cached and cached.is_dir() else {}
         want = files_of(plugin_folder) if plugin_folder and plugin_folder.is_dir() else {}
-        skills = shipped_skills(plugin_folder) if plugin_folder else []
+        # from a repository the installed copy is the only copy in the seat, so the skills it ships are read from it
+        skills = shipped_skills(origin) if origin else []
         checks[f"{n}: listed enabled at its manifest's version"] = (entry.get("enabled") is True
-                                                                  and entry.get("version") == version)
+                                                                  and listed_at(entry.get("version"), version))
         checks[f"{n}: installed copy inside the seat"] = bool(cached) and s in cached.resolve().parents
-        checks[f"{n}: installed copy holds every skill it ships"] = bool(have) and all(
-            f"skills/{k}/SKILL.md" in have for k in skills)
-        if is_folder:
+        unchecked = []
+        if plugin_folder:
+            checks[f"{n}: installed copy holds every skill it ships"] = bool(have) and all(
+                f"skills/{k}/SKILL.md" in have for k in skills)
+        else:
+            # nothing in the seat to compare the installed copy against: its skills are read from it, so whether it
+            # holds them all is not checked, and the report says so instead of a check that cannot fail
+            unchecked.append(f"{n}: installed copy holds every skill it ships — it was installed from a repository and "
+                             f"the seat holds no other copy of it to compare against")
+        if plugin_folder:
             checks[f"{n}: installed copy equals its source folder by sha256"] = bool(have) and have == want
         report_plugins.append({"plugin": pid, "version": version, "installed_copy": str(cached) if cached else None,
                                "skills": skills, "files": {"source": len(want), "installed": len(have)},
                                "differing": sorted(r for r in set(want) | set(have)
-                                                   if want.get(r) != have.get(r))[:40] if is_folder else [],
-                               "listed": {k: entry.get(k) for k in ("id", "version", "enabled", "scope")}})
+                                                   if want.get(r) != have.get(r))[:40] if plugin_folder else [],
+                               "listed": {k: entry.get(k) for k in ("id", "version", "enabled", "scope")},
+                               "unchecked": unchecked})
     others = [p for p in now if p.get("id") not in {pid for _, pid, _ in plugins}]
     checks["every plugin listed, a dependency among them, enabled"] = all(p.get("enabled") is True for p in now) \
         and bool(now)

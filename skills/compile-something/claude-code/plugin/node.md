@@ -15,6 +15,10 @@ Open the understanding `claude-code/plugins` with the skill `understand-somethin
   entry in a marketplace kept elsewhere, or, to reach people on claude.ai, also submitted to the directory kept by
   Claude Code's maker (the understanding's last source says how).
 - **What it needs on the machine.** Anything its hooks or servers call (`jq`, Python, Node). Say so in its README.
+- **What plugins it needs.** Each goes in the manifest's `dependencies`, by name or by a version range of its own
+  versions; the plugin's own marketplace lists each beside it, a dependency named by a range as a `url` source at its
+  repository's HTTPS address, since that is the source Claude Code reads the range's tags from without an SSH key (the
+  understanding says how a range resolves).
 
 ## The steps
 
@@ -72,7 +76,9 @@ The two programs this check runs are named, each with the line that runs it, in 
 4. Installed. `<clean seat> new <a root in a scratch folder>` prints a seat; `<clean seat> install <seat>
    --marketplace /abs/path/<name>` installs it there signed out and prints a report whose every check is `true`: the
    marketplace added, each plugin installed and listed enabled at its manifest's version, its installed copy inside
-   the seat, holding every skill and equal to the source folder file by file.
+   the seat, holding every skill and equal to the source folder file by file; a dependency installed from its
+   repository is listed at that version with the commit it came from, and the report names its skill check under
+   `unchecked`, since the seat holds no other copy of it to compare against.
 5. Clean machine. `<clean seat> check <seat>` passes first, so a session in the seat is known to load a folder's own
    instructions. Then `<clean seat> run <seat> --prompt-file <a task asking the session to use one part> --out
    <transcript>.jsonl` starts a session whose only addition is the installed copy, with none of your settings and none
