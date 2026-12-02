@@ -67,6 +67,7 @@ Claude Code. The two programs a plugin's check runs need `python3`, nothing beyo
 | **0.2.0** | every plugin's clean seat and release check: two programs the plugin method's check runs, so any plugin is installed signed out into a folder nothing of your machine reaches, tried there by a fresh session, and checked before it is released | reached |
 | **0.2.1** | the clean seat keeps the tool servers of the plugin under test, and its own check proves it | reached |
 | **0.2.2** | the clean seat checks a plugin installed from a repository — a dependency named by a version range among them — and says where a seat must not stand | reached |
+| **0.2.3** | the clean seat names only the places measured to load no instructions, gives each plugin the plugins it depends on, admits a project's own tool servers when asked, and never takes a listing it could not read for an empty one | next |
 
 ## Links
 
