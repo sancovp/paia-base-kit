@@ -63,6 +63,15 @@ def payload_digest(plugin: Path) -> str:
     return h.hexdigest()
 
 
+def read_object(path: Path) -> dict | None:
+    """A JSON file's object; None when it is not JSON or holds no object, which the check reports as a finding."""
+    try:
+        got = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return got if isinstance(got, dict) else None
+
+
 def finding(where: str, what: str, fix: str) -> dict:
     return {"file": where, "finding": what, "fix": fix}
 
@@ -72,16 +81,25 @@ def check(plugin: Path, ledger: Path, validate: bool = True) -> tuple[list[dict]
     manifest_path = plugin / ".claude-plugin" / "plugin.json"
     if not manifest_path.is_file():
         return [finding(str(manifest_path), "no plugin manifest", "give the plugin a .claude-plugin/plugin.json")], {}
-    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest = read_object(manifest_path)
+    if manifest is None:
+        return [finding(".claude-plugin/plugin.json", "the manifest is not a JSON object",
+                        "write plugin.json as one JSON object")], {}
     name, version = manifest.get("name"), manifest.get("version")
     if not version:
         findings.append(finding(".claude-plugin/plugin.json", "the manifest states no version",
                                 "write a version into plugin.json"))
     market_path = plugin / ".claude-plugin" / "marketplace.json"
     if market_path.is_file():
-        market = json.loads(market_path.read_text(encoding="utf-8"))
-        entry = next((p for p in market.get("plugins", []) if p.get("name") == name), None)
-        if entry is None:
+        market = read_object(market_path)
+        plugins = market.get("plugins") if market is not None else None
+        entry = next((p for p in plugins if isinstance(p, dict) and p.get("name") == name), None) \
+            if isinstance(plugins, list) else None
+        if market is None or not isinstance(plugins, list):
+            findings.append(finding(".claude-plugin/marketplace.json", "the marketplace file is not a JSON object "
+                                    "with a list of plugins", "write marketplace.json as one object whose `plugins` "
+                                    "is a list"))
+        elif entry is None:
             findings.append(finding(".claude-plugin/marketplace.json", f"no marketplace entry names {name}",
                                     "add the plugin's entry to its marketplace file"))
         elif entry.get("version") != version:
@@ -89,7 +107,11 @@ def check(plugin: Path, ledger: Path, validate: bool = True) -> tuple[list[dict]
                                     f"the marketplace entry's version {entry.get('version')} is not the manifest's "
                                     f"{version}", "write the one version into both manifests"))
     digest = payload_digest(plugin)
-    recorded = json.loads(ledger.read_text(encoding="utf-8")) if ledger.is_file() else {}
+    recorded = read_object(ledger) if ledger.is_file() else {}
+    if recorded is None:
+        findings.append(finding(str(ledger.name), "the ledger is not a JSON object of versions to digests",
+                                "restore the ledger from git, or give it as {} for a plugin with no release yet"))
+        recorded = {}
     if version in recorded and recorded[version] != digest:
         findings.append(finding(str(ledger.name), f"the payload changed at version {version}, which the ledger "
                                                   f"already records with another digest",
@@ -111,8 +133,15 @@ def check(plugin: Path, ledger: Path, validate: bool = True) -> tuple[list[dict]
     if validate:
         targets = [plugin, manifest_path] + ([plugin / "skills"] if (plugin / "skills").is_dir() else [])
         for t in targets:
-            r = subprocess.run(["claude", "plugin", "validate", "--strict", str(t)], capture_output=True, text=True,
-                               stdin=subprocess.DEVNULL)
+            try:
+                r = subprocess.run(["claude", "plugin", "validate", "--strict", str(t)], capture_output=True,
+                                   text=True, stdin=subprocess.DEVNULL)
+            except OSError as e:
+                findings.append(finding(t.relative_to(plugin).as_posix() if t != plugin else ".",
+                                        f"claude plugin validate --strict could not be run ({type(e).__name__}: {e})",
+                                        "put Claude Code's `claude` on the path, or pass --no-validate and run the "
+                                        "validator where it is"))
+                break
             if r.returncode != 0:
                 tail = (r.stdout + r.stderr).strip().splitlines()[-3:]
                 findings.append(finding(t.relative_to(plugin).as_posix() if t != plugin else ".",
@@ -136,7 +165,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"REFUSED  {len(findings)} finding(s)")
         return 1
     if a.record:
-        recorded = json.loads(ledger.read_text(encoding="utf-8")) if ledger.is_file() else {}
+        recorded = (read_object(ledger) or {}) if ledger.is_file() else {}
         recorded[state["version"]] = state["digest"]
         ledger.write_text(json.dumps(dict(sorted(recorded.items())), indent=2) + "\n", encoding="utf-8")
     print(f"PASSED  {state['name']} {state['version']} — payload {state['digest'][:12]}"
