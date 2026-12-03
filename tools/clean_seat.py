@@ -26,7 +26,8 @@ seat removes it all. Standard library only; the command line below and the same 
         closed; the user's settings out, and with them the tool servers the user declared for every project (the
         setting sources), the user's claude.ai connectors out (the switch), the plugins' own servers kept in; auto mode
         unless --permission-mode names another, since a headless session has no one to answer a permission prompt; each
-        installed copy given by --plugin-dir, the plugins --only names each with the plugins it depends on; the starting
+        installed copy given by --plugin-dir, the plugins --only names each with the plugins it depends on (a bare name
+        two installed copies carry refused, naming each copy's name@marketplace, which picks one); the starting
         folder's own .mcp.json servers kept out unless --project-servers admits them; a stream-json transcript to T, and beside
         it T.env.json naming the environment's keys, every option as the command ran it, the moment the session started,
         the tool servers its start listed and the plugins it disabled — a given plugin disabled exits 1
@@ -459,8 +460,9 @@ def read_settings(settings: str | None) -> dict | None:
 def installed_dirs(s: Path, only: list[str]) -> tuple[list[str], str | None]:
     """The installed copies a session is given, one `--plugin-dir` each: those `only` names (a plugin's name or its
     `name@marketplace` id), each with the installed plugins its manifest depends on, else every plugin installed in the
-    seat — since Claude Code disables a plugin given by its folder whose dependency is not loaded beside it. A listing
-    that could not be read is refused as unread, never taken for an empty one."""
+    seat — since Claude Code disables a plugin given by its folder whose dependency is not loaded beside it. A bare name
+    two installed copies carry is refused, naming each copy's id, since it could mean either. A listing that could not
+    be read is refused as unread, never taken for an empty one."""
     env = seat_env(CLAUDE_CONFIG_DIR=str(s / "config"))
     def name(p: dict) -> str:
         return str(p.get("id", "")).split("@")[0]
@@ -473,6 +475,12 @@ def installed_dirs(s: Path, only: list[str]) -> tuple[list[str], str | None]:
         if unread:
             return [], strip(unread, s)
         now = [p for p in got if p.get("installPath")]
+        # a bare name that more than one installed copy carries could mean either, so the run names each and is refused
+        for n in only:
+            ids = sorted(str(p.get("id")) for p in now if "@" not in n and name(p) == n)
+            if len(ids) > 1:
+                return [], (f"--only {n} names {len(ids)} installed copies ({', '.join(ids)}) — name the one meant as "
+                            f"<name>@<marketplace>, e.g. --only {ids[0]}")
         pick = [p for p in now if not only or p.get("id") in only or name(p) in only]
         missing = [n for n in only if not any(p.get("id") == n or name(p) == n for p in pick)]
         if not pick or missing:
@@ -732,7 +740,8 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument("--out", required=True)
     r.add_argument("--only", nargs="+", action="extend", default=[],
                    help="the installed plugins to give, each with the plugins it depends on (default: every one); "
-                        "every name of every --only is kept")
+                        "every name of every --only is kept; a bare name two installed copies carry is refused, "
+                        "and name@marketplace picks one")
     r.add_argument("--project-servers", action="store_true",
                    help="admit the tool servers the starting folder's own .mcp.json declares, which a run keeps out "
                         "otherwise; the user's stay out")
