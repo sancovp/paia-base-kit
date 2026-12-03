@@ -69,6 +69,7 @@ Claude Code. The two programs a plugin's check runs need `python3`, nothing beyo
 | **0.2.2** | the clean seat checks a plugin installed from a repository — a dependency named by a version range among them — and says where a seat must not stand | reached |
 | **0.2.3** | the clean seat names only the places measured to load no instructions, gives each plugin the plugins it depends on, keeps a project's own tool servers out unless asked to admit them, and never takes a listing it could not read for an empty one | reached |
 | **0.2.4** | when two marketplaces have installed the same plugin, the clean seat refuses its bare name and asks you to name the copy you mean, as `name@marketplace` | reached |
+| **0.2.5** | the plugin method tells you where to put a seat so its check passes, and the clean seat's own text names every file it refuses above a seat | next |
 
 ## Links
 
