@@ -17,7 +17,8 @@ Open the understanding `claude-code/plugins` with the skill `understand-somethin
 - **What it needs on the machine.** Anything its hooks or servers call (`jq`, Python, Node). Say so in its README.
 - **What plugins it needs.** Each goes in the manifest's `dependencies`, by name or by a version range of its own
   versions; the plugin's own marketplace lists each beside it, a dependency named by a range as a `url` source at its
-  repository's HTTPS address, since that is the source Claude Code reads the range's tags from without an SSH key (the
+  repository's HTTPS address, since a `github` source's tags are read over SSH and a person with no SSH key to GitHub
+  is refused (`has no git tag satisfying`), while a `url` source at that address installs for anyone (the
   understanding says how a range resolves).
 
 ## The steps
@@ -73,7 +74,11 @@ The two programs this check runs are named, each with the line that runs it, in 
    session: each skill is offered as `/<name>:<skill>`, each subagent is available, `/hooks` lists each hook, `/mcp`
    lists each server.
 3. Each part does its job from the plugin: call one skill, trigger one hook, use one server tool.
-4. Installed. `<clean seat> new <a root in a scratch folder>` prints a seat; `<clean seat> install <seat>
+4. Installed. Make the seat's root in a folder of your own — the system's temporary folder (`$TMPDIR`) serves —
+   never inside a session's scratchpad (the folder `scratchpad` in a session's folder of Claude Code's own temporary
+   folder, or any folder inside it) or inside a folder named `.artifact-work`: those are the two places Claude Code
+   loads no folder's instructions, so check 5's `check` refuses a seat there. `<clean seat> new <that root>` prints a
+   seat, refused when an instruction file or a `.mcp.json` sits in a folder above it; `<clean seat> install <seat>
    --marketplace /abs/path/<name>` installs it there signed out and prints a report whose every check is `true`: the
    marketplace added, each plugin installed and listed enabled at its manifest's version, its installed copy inside
    the seat, holding every skill and equal to the source folder file by file; a dependency installed from its

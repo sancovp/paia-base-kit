@@ -76,8 +76,13 @@ given by its folder), and a session given plugins by folder takes any copy given
 marketplace that copy was installed from. A range installs only from tags named `<plugin name>--v<version>` in the dependency's repository, the highest one
 the range admits, and an install with no such tag is refused ("has no git tag satisfying"). Claude Code reads those
 tags with `git ls-remote` against the dependency's source: a `github` source over SSH unless the environment sets
-`CLAUDE_CODE_PLUGIN_PREFER_HTTPS`, a `url` source at the address it names — so a dependency named by a range is listed
-as a `url` source at its HTTPS address, or a person with no SSH key to GitHub cannot install it. A plugin installed
+`CLAUDE_CODE_PLUGIN_PREFER_HTTPS`, a `url` source at the address it names. Where no SSH key reaches GitHub, a `github`
+source's tags cannot be read, and the install is refused with the same words, `has no git tag satisfying
+>=<version>`, though the repository holds the `<plugin name>--v<version>` tags: the refusal names the version, and its
+cause is the transport. The same repository named by a `url` source at its HTTPS address, or by the `github` source
+with `CLAUDE_CODE_PLUGIN_PREFER_HTTPS` set, satisfies the range. So a dependency named by a version range is listed as a
+`url` source at its HTTPS address, which installs for a person with no SSH key to GitHub and no setting. A plugin
+installed
 from a repository is listed by `claude plugin list` as its version with the commit it came from
 (`<version>-<commit>`).
 

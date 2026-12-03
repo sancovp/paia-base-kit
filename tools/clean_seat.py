@@ -3,12 +3,16 @@
 plugin as its only addition and nothing of the developer's machine loaded.
 
 A seat is a fresh `seat-*` folder under a ROOT, marked by the file `.clean-seat` that `new` writes in it, with no
-`CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md` or `.claude/rules/` in any folder above it, since a session loads
-each of those from every folder above where it starts. Whatever a test installs goes inside the seat, so removing the
+`CLAUDE.md`, `CLAUDE.local.md`, `.claude/CLAUDE.md`, `.claude/rules/` or `.mcp.json` in any folder above it, since a
+session loads each of those from every folder above where it starts — a `.mcp.json`'s tool servers among them. Make
+the ROOT in a folder of your own, such as the system's temporary folder: never inside a session's scratchpad (the
+folder `scratchpad` in a session's folder of Claude Code's own temporary folder) or a folder named `.artifact-work`,
+the two places Claude Code loads no folder's instructions, where `check` refuses the seat. Whatever a test installs goes inside the seat, so removing the
 seat removes it all. Standard library only; the command line below and the same functions to import.
 
     python3 clean_seat.py new ROOT
-        make a seat under ROOT and print its path; refused when an instruction file sits in a folder above it
+        make a seat under ROOT and print its path; refused when an instruction file or a .mcp.json sits in a folder
+        above it
     python3 clean_seat.py check SEAT [--model M]
         the seat's positive control: a folder in the seat gets a CLAUDE.md and a rule, each carrying a word made for
         the check, and a plugin whose own tool server answers a third; a session there, given that plugin, is asked for
